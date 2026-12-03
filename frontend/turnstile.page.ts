@@ -29,20 +29,27 @@ declare global {
 }
 
 // Login dialog
-addPage(
-    new AutoloadPage("turnstile", () => {
-        if (UserContext?._id) return;
-        const siteKey = getTurnstileSiteKey();
-        if (!siteKey) return;
+const dialogFormSelector = ".dialog--signin form";
 
-        const form = $(".dialog--signin form");
-        const elementId = "cf-turnstile-dialog";
-        renderTurnstile(elementId, siteKey, form, {
-            size: "compact",
-            theme: "light",
-            action: "login",
-        });
-    }),
+addPage(
+    new AutoloadPage(
+        "turnstile",
+        () => {
+            if (UserContext?._id) return;
+            const siteKey = getTurnstileSiteKey();
+            if (!siteKey) return;
+
+            renderTurnstile("cf-turnstile-dialog", siteKey, $(dialogFormSelector), {
+                size: "compact",
+                theme: "light",
+                action: "login",
+            });
+        },
+        () => {
+            if (UserContext?._id || !getTurnstileSiteKey() || !$(dialogFormSelector).length) return;
+            preloadTurnstileScript();
+        },
+    ),
 );
 
 addPage(
@@ -61,20 +68,26 @@ addPage(
         },
         (pagename) => {
             if (!getTurnstileSiteKey() || !getMainForm(pagename).length) return;
-            void ensureTurnstileScript().catch((err: unknown) => console.error(err));
+            preloadTurnstileScript();
         },
     ),
 );
 
 function getMainForm(pagename: string) {
     return $('form[method="post" i]')
-        .not(".dialog--signin form")
+        .not(dialogFormSelector)
         .has(pagename === "user_login" ? "input[name=uname]" : "input[name=mail]")
         .first();
 }
 
 function getTurnstileSiteKey(): string | undefined {
     return UiContext.turnstileSiteKey as string | undefined;
+}
+
+function preloadTurnstileScript() {
+    if (!window.turnstilePromise) {
+        void ensureTurnstileScript().catch((err: unknown) => console.error(err));
+    }
 }
 
 function ensureTurnstileScript() {
