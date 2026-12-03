@@ -1,5 +1,7 @@
 import { $, addPage, AutoloadPage, i18n, NamedPage } from "@hydrooj/ui-default";
 
+import { turnstileBaseUrl } from "../endpoints";
+
 declare global {
     interface Window {
         turnstilePromise?: Promise<void>;
@@ -22,6 +24,7 @@ declare global {
                 action?: string;
             },
         ) => string;
+        reset: (widgetId: string) => void;
     };
 }
 
@@ -32,11 +35,8 @@ addPage(
         const siteKey = getTurnstileSiteKey();
         if (!siteKey) return;
 
-        void ensureTurnstileScript();
-
         const form = $(".dialog--signin form");
         const elementId = "cf-turnstile-dialog";
-        createTurnstileContainer(elementId, form);
         renderTurnstile(elementId, siteKey, form, {
             size: "compact",
             theme: "light",
@@ -46,19 +46,20 @@ addPage(
 );
 
 addPage(
-    new NamedPage(["user_login", "user_register"], (pagename) => {
+    new NamedPage(["user_login", "user_register", "user_lostpass"], (pagename) => {
         const siteKey = getTurnstileSiteKey();
         if (!siteKey) return;
 
-        void ensureTurnstileScript();
-
-        const form = $("form").not(".dialog--signin form");
+        const isLogin = pagename === "user_login";
+        const form = $('form[method="post" i]')
+            .not(".dialog--signin form")
+            .has(isLogin ? "input[name=uname]" : "input[name=mail]")
+            .first();
         const elementId = "cf-turnstile-main";
-        createTurnstileContainer(elementId, form);
         renderTurnstile(elementId, siteKey, form, {
             size: "flexible",
             theme: "light",
-            action: pagename === "user_login" ? "login" : "register",
+            action: isLogin ? "login" : pagename === "user_register" ? "register" : "password_reset",
         });
     }),
 );
@@ -73,7 +74,8 @@ function ensureTurnstileScript() {
     window.turnstilePromise = new Promise((resolve, reject) => {
         window.onTurnstileLoad = () => resolve();
         const script = document.createElement("script");
-        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad";
+        const baseUrl = turnstileBaseUrl(UiContext.turnstileMainlandChina === true);
+        script.src = `${baseUrl}/api.js?render=explicit&onload=onTurnstileLoad`;
         script.async = true;
         script.defer = true;
         script.onerror = () => reject(new Error("Failed to load Turnstile script"));
@@ -92,18 +94,21 @@ function renderTurnstile(
         "sitekey" | "callback" | "error-callback" | "expired-callback"
     >,
 ) {
+    if (!form.length || document.getElementById(elementId)) return;
+    createTurnstileContainer(elementId, form);
     const submitButton = form.find("input[type=submit]");
+    const originalText = submitButton.val() ?? "";
     submitButton.prop("disabled", true).addClass("disabled").val(i18n("Turnstile Validating"));
 
     void ensureTurnstileScript()
         .then(() => {
-            turnstile.render(`#${elementId}`, {
+            const widgetId = turnstile.render(`#${elementId}`, {
                 execution: "render",
                 appearance: "always",
                 ...options,
                 sitekey: siteKey,
                 callback: () => {
-                    submitButton.prop("disabled", false).removeClass("disabled").val(i18n("Login"));
+                    submitButton.prop("disabled", false).removeClass("disabled").val(originalText);
                 },
                 "error-callback": () => {
                     submitButton.prop("disabled", true).addClass("disabled").val(i18n("Turnstile verification failed"));
@@ -111,6 +116,11 @@ function renderTurnstile(
                 "expired-callback": () => {
                     submitButton.prop("disabled", true).addClass("disabled").val(i18n("Turnstile verification failed"));
                 },
+            });
+            window.addEventListener("pageshow", (event) => {
+                if (!event.persisted) return;
+                submitButton.prop("disabled", true).addClass("disabled").val(i18n("Turnstile Validating"));
+                turnstile.reset(widgetId);
             });
         })
         .catch(() => {
