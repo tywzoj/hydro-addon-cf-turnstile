@@ -46,23 +46,32 @@ addPage(
 );
 
 addPage(
-    new NamedPage(["user_login", "user_register", "user_lostpass"], (pagename) => {
-        const siteKey = getTurnstileSiteKey();
-        if (!siteKey) return;
+    new NamedPage(
+        ["user_login", "user_register", "user_lostpass"],
+        (pagename) => {
+            const siteKey = getTurnstileSiteKey();
+            if (!siteKey) return;
 
-        const isLogin = pagename === "user_login";
-        const form = $('form[method="post" i]')
-            .not(".dialog--signin form")
-            .has(isLogin ? "input[name=uname]" : "input[name=mail]")
-            .first();
-        const elementId = "cf-turnstile-main";
-        renderTurnstile(elementId, siteKey, form, {
-            size: "flexible",
-            theme: "light",
-            action: isLogin ? "login" : pagename === "user_register" ? "register" : "password_reset",
-        });
-    }),
+            renderTurnstile("cf-turnstile-main", siteKey, getMainForm(pagename), {
+                size: "flexible",
+                theme: "light",
+                action:
+                    pagename === "user_login" ? "login" : pagename === "user_register" ? "register" : "password_reset",
+            });
+        },
+        (pagename) => {
+            if (!getTurnstileSiteKey() || !getMainForm(pagename).length) return;
+            void ensureTurnstileScript().catch((err: unknown) => console.error(err));
+        },
+    ),
 );
+
+function getMainForm(pagename: string) {
+    return $('form[method="post" i]')
+        .not(".dialog--signin form")
+        .has(pagename === "user_login" ? "input[name=uname]" : "input[name=mail]")
+        .first();
+}
 
 function getTurnstileSiteKey(): string | undefined {
     return UiContext.turnstileSiteKey as string | undefined;
